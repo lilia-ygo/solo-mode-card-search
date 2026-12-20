@@ -444,10 +444,10 @@ var html="";
 ZONES.forEach(function(z){
 html+='<div class="zone zone-drop '+z.cls+'" data-zone="'+z.id+'"><span class="zlabel">'+z.label+'</span><div class="zcards"></div></div>';
 });
-html+='<div class="zone z-deck pile"><span class="zlabel">デッキ</span>'
+html+='<div class="zone z-deck pile zone-drop" data-zone="deckpile"><span class="zlabel">デッキ</span>'
 +'<div class="big" id="deckRemain">0</div><div class="cap">残り枚数</div>'
 +'<button type="button" id="pileDraw">ドロー</button></div>';
-html+='<div class="zone z-ex pile"><span class="zlabel">EXデッキ</span>'
+html+='<div class="zone z-ex pile zone-drop" data-zone="expile"><span class="zlabel">EXデッキ</span>'
 +'<div class="big" id="exRemain">0</div><div class="cap">残り枚数</div>'
 +'<button type="button" id="pileEx">出す</button></div>';
 html+='<div class="zone z-gy2 pile"><span class="zlabel">墓地・除外</span>'
@@ -553,7 +553,18 @@ ev.dataTransfer.effectAllowed="move";
 return d;
 }
 function findInst(u){for(var i=0;i<instances.length;i++) if(instances[i].uid===u) return instances[i]; return null;}
+function returnToPile(inst,which){
+instances=instances.filter(function(i){return i.uid!==inst.uid;});
+if(inst.cardId){
+if(which==="ex") playEx.push(inst.cardId);
+else playDeck.push(inst.cardId);
+}
+if(selectedUid===inst.uid) selectedUid=null;
+renderBoard();
+}
 function moveInst(inst,zone){
+if(zone==="deckpile"){returnToPile(inst,"main");return;}
+if(zone==="expile"){returnToPile(inst,"ex");return;}
 inst.zone=zone; inst.z=zSeq++;
 if(zone==="hand"||zone==="gy"||zone==="ban"){inst.defense=false;}
 renderBoard();
@@ -576,6 +587,7 @@ bar.innerHTML='<span class="snm">'+esc(inst.faceDown?"裏側のカード":inst.n
 +'<button type="button" data-sact="toGy">墓地へ</button>'
 +'<button type="button" data-sact="toBan">除外へ</button>'
 +'<button type="button" data-sact="toDeck">デッキへ戻す</button>'
++'<button type="button" data-sact="toEx">EXへ戻す</button>'
 +'<button type="button" data-sact="remove">盤面から除去</button>'
 +'<button type="button" data-sact="close">閉じる</button>'
 +'<span style="font-size:11px;opacity:.8">移動先ゾーンをタップでも移動できます</span>';
@@ -591,11 +603,8 @@ else if(act==="cntMinus") inst.counter=Math.max(0,inst.counter-1);
 else if(act==="toHand") moveInst(inst,"hand");
 else if(act==="toGy") moveInst(inst,"gy");
 else if(act==="toBan") moveInst(inst,"ban");
-else if(act==="toDeck"){
-instances=instances.filter(function(i){return i.uid!==inst.uid;});
-if(inst.cardId) playDeck.push(inst.cardId);
-selectedUid=null;
-}
+else if(act==="toDeck") returnToPile(inst,"main");
+else if(act==="toEx") returnToPile(inst,"ex");
 else if(act==="remove"){
 instances=instances.filter(function(i){return i.uid!==inst.uid;});
 selectedUid=null;
@@ -607,7 +616,7 @@ renderBoard();
 /* zone tap-to-move + drag&drop */
 document.addEventListener("click",function(ev){
 var z=ev.target.closest(".zone-drop");
-if(z&&selectedUid){
+if(z&&selectedUid&&!ev.target.closest("button")){
 var inst=findInst(selectedUid);
 if(inst&&inst.zone!==z.getAttribute("data-zone")){
 moveInst(inst,z.getAttribute("data-zone"));
@@ -708,6 +717,8 @@ list.forEach(function(inst){
 html+='<div class="listrow"><span class="nm">'+esc(inst.faceDown?"裏側のカード":inst.name)+'</span>'
 +'<button type="button" data-zmove="hand" data-uid="'+inst.uid+'">手札へ</button>'
 +'<button type="button" data-zmove="field" data-uid="'+inst.uid+'">フィールドへ</button>'
++'<button type="button" data-zmove="deck" data-uid="'+inst.uid+'">デッキへ</button>'
++'<button type="button" data-zmove="ex" data-uid="'+inst.uid+'">EXへ</button>'
 +'</div>';
 });
 html+='<div class="rowbtns" style="margin-top:10px"><button type="button" onclick="closeModal()">閉じる</button></div>';
@@ -731,8 +742,13 @@ closeModal();renderBoard();switchTab("board");
 }else if(zm){
 var inst=findInst(zm.getAttribute("data-uid"));
 if(inst){
+var zmove=zm.getAttribute("data-zmove");
+if(zmove==="deck") returnToPile(inst,"main");
+else if(zmove==="ex") returnToPile(inst,"ex");
+else{
 var c2=cardById[inst.cardId];
-moveInst(inst,zm.getAttribute("data-zmove")==="field"?firstEmptyZone(c2):"hand");
+moveInst(inst,zmove==="field"?firstEmptyZone(c2):"hand");
+}
 }
 closeModal();
 }
