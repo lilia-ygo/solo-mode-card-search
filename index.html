@@ -67,6 +67,8 @@ aspect-ratio:59/86;min-height:0}
 .zone.drop-hint{outline:3px solid var(--sel);outline-offset:-3px}
 .zone.tall{aspect-ratio:auto}
 .zone.tall .card{bottom:auto;aspect-ratio:59/86}
+.z-gy .zcards,.z-ban .zcards{position:absolute;inset:3px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding-right:2px;scrollbar-width:thin}
+.z-gy .card,.z-ban .card{position:relative;inset:auto;flex:0 0 auto;width:100%;aspect-ratio:59/86}
 .z-free{grid-area:free}.z-emz0{grid-area:emz0}.z-emz1{grid-area:emz1}
 .z-gy{grid-area:gy}.z-ban{grid-area:ban}
 .z-fld{grid-area:fld}
@@ -475,8 +477,11 @@ instances.push(inst);
 return inst;
 }
 function cardImgUrl(pass){return "https://images.ygoprodeck.com/images/cards/"+pass+".jpg";}
+var lastZoneCounts={};
 function renderBoard(){
 document.querySelectorAll(".stackpeek").forEach(function(p){p.remove();});
+var savedScroll={};
+["gy","ban"].forEach(function(zone){var el=zoneEl(zone); if(el) savedScroll[zone]=el.scrollTop;});
 ZONES.forEach(function(z){var el=zoneEl(z.id); if(el) el.innerHTML="";});
 $("handCards").innerHTML="";
 var byZone={};
@@ -488,13 +493,18 @@ if(!container) return;
 list.forEach(function(inst,idx){
 container.appendChild(cardEl(inst,zone,idx,list.length));
 });
-if(zone!=="hand"&&list.length>1){
+if(zone==="gy"||zone==="ban"){
+container.scrollTop=list.length>(lastZoneCounts[zone]||0)?container.scrollHeight:(savedScroll[zone]||0);
+}
+if(zone!=="hand"&&zone!=="gy"&&zone!=="ban"&&list.length>1){
 var peek=document.createElement("div");
 peek.className="stackpeek";
 peek.textContent=list.length+"枚重ね";
 container.parentNode.appendChild(peek);
 }
 });
+lastZoneCounts={};
+Object.keys(byZone).forEach(function(zone){lastZoneCounts[zone]=byZone[zone].length;});
 $("deckRemain").textContent=playDeck.length;
 $("exRemain").textContent=playEx.length;
 $("handCount").textContent="（"+(byZone.hand?byZone.hand.length:0)+"枚）";
@@ -506,7 +516,7 @@ d.className="card"+(inst.defense?" defense":"")+(inst.uid===selectedUid?" select
 d.setAttribute("data-uid",inst.uid);
 d.draggable=true;
 d.title=inst.faceDown?"裏側表示":inst.name;
-if(zone!=="hand"){
+if(zone!=="hand"&&zone!=="gy"&&zone!=="ban"){
 var off=Math.min(idx,6)*7;
 d.style.transform=(inst.defense?"rotate(90deg) scale(.82) ":"")+"translate("+off+"px,"+(-off)+"px)";
 d.style.zIndex=10+idx;
@@ -545,7 +555,7 @@ return d;
 function findInst(u){for(var i=0;i<instances.length;i++) if(instances[i].uid===u) return instances[i]; return null;}
 function moveInst(inst,zone){
 inst.zone=zone; inst.z=zSeq++;
-if(zone==="hand"){inst.defense=false;}
+if(zone==="hand"||zone==="gy"||zone==="ban"){inst.defense=false;}
 renderBoard();
 }
 </script>
