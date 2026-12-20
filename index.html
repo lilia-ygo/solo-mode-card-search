@@ -47,6 +47,12 @@ h1{font-size:26px;text-align:center;margin:10px 0 4px;letter-spacing:.02em}
 .warn{color:#b26a00;font-weight:700}
 .toolbar{display:flex;flex-wrap:wrap;gap:7px;justify-content:center;margin:0 0 10px}
 .toolbar button{color:#fff;font-weight:700;border:none;padding:8px 14px;border-radius:8px;box-shadow:0 2px 0 rgba(0,0,0,.25)}
+.recbar{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center;margin:0 0 6px}
+.recbar button,.recbar select,.recbar .recimport{min-height:34px;font-size:12px;border:1px solid #999;background:#fff;border-radius:6px;padding:4px 9px;cursor:pointer}
+.recbar .recimport{display:inline-flex;align-items:center}
+.recbar #btnRecStart,.recbar #btnRecReset{color:#c0392b;font-weight:700}
+.recbar #recStatus{font-size:12px;color:var(--muted);font-weight:700}
+.reclabel{text-align:center;font-size:13px;font-weight:700;min-height:18px;margin:0 0 8px;color:#333}
 .t-draw{background:var(--purple)}.t-reset{background:var(--orange)}.t-shuffle{background:var(--blue)}
 .t-plain{background:#555}.t-token{background:var(--green)}
 /* board */
@@ -179,6 +185,20 @@ h1{font-size:21px}
 <button type="button" class="t-token" id="btnToken">トークンを置く</button>
 <button type="button" class="t-plain" id="btnFacedown">裏面カードを置く</button>
 </div>
+<div class="recbar">
+<button type="button" id="btnRecStart">● 録画開始</button>
+<button type="button" id="btnRecReset">リセットして録画</button>
+<button type="button" id="btnRecStop" disabled>■ 録画終了</button>
+<button type="button" id="btnReplay">▶ 再生</button>
+<button type="button" id="btnReplayPause" disabled>一時停止</button>
+<button type="button" id="btnStepPrev">◀ 前へ</button>
+<button type="button" id="btnStepNext">次へ ▶</button>
+<select id="recSpeed" aria-label="再生速度"><option value="1600">ゆっくり</option><option value="1000" selected>普通</option><option value="550">速い</option></select>
+<span id="recStatus">録画なし</span>
+<button type="button" id="btnRecExport">録画を書き出し</button>
+<label class="recimport">録画を読み込み<input type="file" id="recImportFile" accept=".json,application/json" hidden></label>
+</div>
+<div class="reclabel" id="recLabel"></div>
 <div class="board" id="board"></div>
 <div class="handzone zone-drop" data-zone="hand">
 <span class="zlabel">手札 <span id="handCount"></span></span>
@@ -508,7 +528,9 @@ Object.keys(byZone).forEach(function(zone){lastZoneCounts[zone]=byZone[zone].len
 $("deckRemain").textContent=playDeck.length;
 $("exRemain").textContent=playEx.length;
 $("handCount").textContent="（"+(byZone.hand?byZone.hand.length:0)+"枚）";
+if(typeof maybeRecordStep==="function") maybeRecordStep();
 renderSelBar();
+if(typeof updateRecBar==="function") updateRecBar();
 }
 function cardEl(inst,zone,idx,total){
 var d=document.createElement("div");
@@ -890,11 +912,208 @@ $("tabSearch").className=tab==="search"?"on":"";
 $("tabBoard").onclick=function(){switchTab("board");};
 $("tabSearch").onclick=function(){switchTab("search");};
 
+
+/* ============ recording / replay ============ */
+var REC_KEY="soloModeRecordingV1";
+var recording=false,replaying=false,replayTimer=null,replayIndex=-1;
+var recSteps=[],pendingRecLabel=null;
+function snapshotState(){
+return JSON.parse(JSON.stringify({instances:instances,playDeck:playDeck,playEx:playEx,zSeq:zSeq}));
+}
+function zoneLabel(z){
+if(z==="hand")return "手札";
+if(z==="gy")return "墓地";
+if(z==="ban")return "除外";
+if(z==="fld")return "フィールドゾーン";
+if(z==="free")return "フリーゾーン";
+if(/^emz/.test(z))return "EXモンスターゾーン";
+if(/^m\d/.test(z))return "モンスターゾーン";
+if(/^s\d/.test(z))return "魔法・罠ゾーン";
+return z;
+}
+function describeChange(prev,next){
+var prevMap={},nextMap={},labels=[],highlight=null;
+prev.instances.forEach(function(i){prevMap[i.uid]=i;});
+next.instances.forEach(function(i){nextMap[i.uid]=i;});
+var added=next.instances.filter(function(i){return !prevMap[i.uid];});
+var removed=prev.instances.filter(function(i){return !nextMap[i.uid];});
+if(removed.length>=3&&added.length>=3){
+return {label:"盤面リセット＆ドロー",highlight:added[0].uid};
+}
+added.forEach(function(inst){
+if(!highlight)highlight=inst.uid;
+if(inst.zone==="hand")labels.push(inst.name+"を手札に加えた");
+else if(inst.zone==="gy")labels.push(inst.name+"を墓地へ送った");
+else if(inst.zone==="ban")labels.push(inst.name+"を除外した");
+else labels.push(inst.name+"を"+zoneLabel(inst.zone)+"に出した");
+});
+removed.forEach(function(inst){
+if(next.playDeck.length>prev.playDeck.length)labels.push(inst.name+"をデッキへ戻した");
+else if(next.playEx.length>prev.playEx.length)labels.push(inst.name+"をEXデッキへ戻した");
+else labels.push(inst.name+"を盤面から除去した");
+});
+next.instances.forEach(function(inst){
+var before=prevMap[inst.uid]; if(!before)return;
+if(before.zone!==inst.zone){
+if(!highlight)highlight=inst.uid;
+if(inst.zone==="gy")labels.push(inst.name+"を墓地へ送った");
+else if(inst.zone==="ban")labels.push(inst.name+"を除外した");
+else if(inst.zone==="hand")labels.push(inst.name+"を手札に戻した");
+else labels.push(inst.name+"を"+zoneLabel(inst.zone)+"へ移動した");
+}else if(before.defense!==inst.defense){
+if(!highlight)highlight=inst.uid;
+labels.push(inst.name+"を"+(inst.defense?"守備表示":"攻撃表示")+"にした");
+}else if(before.faceDown!==inst.faceDown){
+if(!highlight)highlight=inst.uid;
+labels.push(inst.name+"を"+(inst.faceDown?"裏側":"表側")+"にした");
+}else if(before.counter!==inst.counter){
+if(!highlight)highlight=inst.uid;
+labels.push(inst.name+"のカウンターを"+inst.counter+"にした");
+}
+});
+if(!labels.length){
+if(JSON.stringify(prev.playDeck)!==JSON.stringify(next.playDeck))labels.push("デッキをシャッフルした");
+else if(JSON.stringify(prev.playEx)!==JSON.stringify(next.playEx))labels.push("EXデッキの順番を変えた");
+else labels.push("盤面を変更した");
+}
+var label=labels.slice(0,2).join("／");
+if(labels.length>2)label+=" ほか"+(labels.length-2)+"件";
+return {label:label,highlight:highlight};
+}
+function maybeRecordStep(){
+if(!recording||replaying)return;
+var state=snapshotState();
+var last=recSteps[recSteps.length-1];
+if(last&&JSON.stringify(last.state)===JSON.stringify(state))return;
+var info=last?describeChange(last.state,state):{label:"開始時の盤面",highlight:null};
+recSteps.push({label:pendingRecLabel||info.label,highlight:info.highlight,state:state});
+pendingRecLabel=null;
+saveRecording();
+}
+function saveRecording(){
+try{localStorage.setItem(REC_KEY,JSON.stringify({steps:recSteps}));}catch(e){}
+}
+function loadRecording(){
+try{
+var raw=localStorage.getItem(REC_KEY);
+if(!raw)return;
+var d=JSON.parse(raw);
+if(d&&Array.isArray(d.steps))recSteps=d.steps.filter(function(st){
+return st&&st.state&&Array.isArray(st.state.instances)&&Array.isArray(st.state.playDeck)&&Array.isArray(st.state.playEx);
+});
+}catch(e){}
+}
+function updateRecBar(){
+var status=$("recStatus"); if(!status)return;
+$("btnRecStart").disabled=recording||!!replayTimer;
+$("btnRecReset").disabled=recording||!!replayTimer;
+$("btnRecStop").disabled=!recording;
+$("btnReplay").disabled=recording||!recSteps.length;
+$("btnReplayPause").disabled=!replayTimer;
+$("btnStepPrev").disabled=recording||!recSteps.length||replayIndex<=0;
+$("btnStepNext").disabled=recording||!recSteps.length||replayIndex>=recSteps.length-1;
+$("btnRecExport").disabled=!recSteps.length;
+if(recording)status.textContent="● 録画中（"+recSteps.length+"ステップ）";
+else if(replayTimer)status.textContent="▶ 再生中 "+(replayIndex+1)+"/"+recSteps.length;
+else if(recSteps.length)status.textContent="録画 "+recSteps.length+"ステップ";
+else status.textContent="録画なし";
+var label="";
+if(replayIndex>=0&&recSteps[replayIndex])label=(replayIndex+1)+". "+recSteps[replayIndex].label;
+else if(recording&&recSteps.length)label=recSteps.length+". "+recSteps[recSteps.length-1].label;
+$("recLabel").textContent=label;
+}
+function startRecording(fromReset){
+if(fromReset&&!deck.main.length){
+alertBox("メインデッキが空です。カードを検索して追加してください。");
+return;
+}
+pauseReplay();
+recSteps=[];replayIndex=-1;recording=true;
+if(fromReset){
+pendingRecLabel="初期手札（5ドロー）";
+resetAndDraw();
+}else{
+recSteps.push({label:"開始時の盤面",highlight:null,state:snapshotState()});
+saveRecording();
+}
+updateRecBar();
+}
+function stopRecording(){
+recording=false;pendingRecLabel=null;
+saveRecording();updateRecBar();
+}
+function restoreStep(index){
+if(index<0||index>=recSteps.length)return;
+replayIndex=index;
+var step=recSteps[index];
+var state=JSON.parse(JSON.stringify(step.state));
+instances=state.instances;playDeck=state.playDeck;playEx=state.playEx;zSeq=state.zSeq||zSeq;
+selectedUid=step.highlight||null;
+replaying=true;
+renderBoard();
+replaying=false;
+updateRecBar();
+}
+function pauseReplay(){
+if(replayTimer){clearInterval(replayTimer);replayTimer=null;}
+updateRecBar();
+}
+function playReplay(keepPosition){
+if(!recSteps.length)return;
+pauseReplay();
+if(!keepPosition&&(replayIndex<0||replayIndex>=recSteps.length-1))restoreStep(0);
+if(recSteps.length<2){updateRecBar();return;}
+var speed=Number($("recSpeed").value)||1000;
+replayTimer=setInterval(function(){
+if(replayIndex>=recSteps.length-1){pauseReplay();return;}
+restoreStep(replayIndex+1);
+if(replayIndex>=recSteps.length-1)pauseReplay();
+},speed);
+updateRecBar();
+}
+$("btnRecStart").onclick=function(){startRecording(false);};
+$("btnRecReset").onclick=function(){startRecording(true);};
+$("btnRecStop").onclick=stopRecording;
+$("btnReplay").onclick=playReplay;
+$("btnReplayPause").onclick=pauseReplay;
+$("btnStepPrev").onclick=function(){pauseReplay();restoreStep(replayIndex-1);};
+$("btnStepNext").onclick=function(){pauseReplay();restoreStep(replayIndex+1);};
+$("recSpeed").onchange=function(){if(replayTimer)playReplay(true);};
+$("btnRecExport").onclick=function(){
+var blob=new Blob([JSON.stringify({steps:recSteps},null,2)],{type:"application/json"});
+var a=document.createElement("a");
+a.href=URL.createObjectURL(blob);a.download="solo-mode-recording.json";a.click();
+setTimeout(function(){URL.revokeObjectURL(a.href);},2000);
+};
+$("recImportFile").onchange=function(){
+var f=$("recImportFile").files[0]; if(!f)return;
+var r=new FileReader();
+r.onload=function(){
+try{
+var d=JSON.parse(String(r.result||""));
+if(!d||!Array.isArray(d.steps)||!d.steps.length)throw new Error("録画データがありません");
+var steps=d.steps.filter(function(st){
+return st&&st.state&&Array.isArray(st.state.instances)&&Array.isArray(st.state.playDeck)&&Array.isArray(st.state.playEx);
+});
+if(!steps.length)throw new Error("録画データがありません");
+pauseReplay();recording=false;recSteps=steps;replayIndex=-1;
+saveRecording();updateRecBar();
+alertBox("録画を読み込みました（"+recSteps.length+"ステップ）。再生ボタンで再生できます。");
+}catch(e){
+alertBox("録画の読み込みに失敗しました："+e.message);
+}
+$("recImportFile").value="";
+};
+r.readAsText(f);
+};
+
 /* ============ init ============ */
 loadDeck();
+loadRecording();
 buildBoard();
 renderDeck();
 renderBoard();
+updateRecBar();
 loadCardData(false);
 </script>
 </body>
