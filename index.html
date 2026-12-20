@@ -375,9 +375,12 @@ html+='<div class="result"><div class="nm">'+esc(c.ja)+(c.isEx?' <span class="wa
 +'<div class="rowbtns">'
 +'<button type="button" class="b-main" data-act="addMain" data-id="'+esc(c.id)+'">メインに追加</button>'
 +'<button type="button" class="b-ex" data-act="addEx" data-id="'+esc(c.id)+'">EXに追加</button>'
-+'<button type="button" class="b-hand" data-act="toHand" data-id="'+esc(c.id)+'">手札に置く</button>'
-+'<button type="button" class="b-field" data-act="toField" data-id="'+esc(c.id)+'">フィールドに置く</button>'
-+'<button type="button" class="b-gy" data-act="toGy" data-id="'+esc(c.id)+'">墓地に置く</button>'
++'<button type="button" class="b-field" data-act="place" data-dest="free" data-id="'+esc(c.id)+'">フリーに置く</button>'
++'<button type="button" class="b-field" data-act="place" data-dest="monster" data-id="'+esc(c.id)+'">モンスターゾーンに置く</button>'
++'<button type="button" class="b-field" data-act="place" data-dest="spell" data-id="'+esc(c.id)+'">魔法・罠ゾーンに置く</button>'
++'<button type="button" class="b-field" data-act="place" data-dest="emz" data-id="'+esc(c.id)+'">EXゾーンに置く</button>'
++'<button type="button" class="b-hand" data-act="place" data-dest="hand" data-id="'+esc(c.id)+'">手札に置く</button>'
++'<button type="button" class="b-gy" data-act="place" data-dest="gy" data-id="'+esc(c.id)+'">墓地に置く</button>'
 +'</div></div>';
 });
 box.innerHTML=html;
@@ -425,8 +428,11 @@ return '<div class="deckitem"><span class="nm" title="'+esc(cardName(it.id))+'">
 +'<span class="count">×'+it.count+'</span>'
 +'<button type="button" data-dact="plus" data-which="'+which+'" data-id="'+esc(it.id)+'" aria-label="増やす">＋</button>'
 +'<button type="button" data-dact="minus" data-which="'+which+'" data-id="'+esc(it.id)+'" aria-label="減らす">−</button>'
++'<button type="button" data-dact="free" data-which="'+which+'" data-id="'+esc(it.id)+'">フリー</button>'
++'<button type="button" data-dact="monster" data-which="'+which+'" data-id="'+esc(it.id)+'">モンスター</button>'
++'<button type="button" data-dact="spell" data-which="'+which+'" data-id="'+esc(it.id)+'">魔法・罠</button>'
++'<button type="button" data-dact="emz" data-which="'+which+'" data-id="'+esc(it.id)+'">EXゾーン</button>'
 +'<button type="button" data-dact="hand" data-which="'+which+'" data-id="'+esc(it.id)+'">手札</button>'
-+'<button type="button" data-dact="field" data-which="'+which+'" data-id="'+esc(it.id)+'">場</button>'
 +'<button type="button" data-dact="gy" data-which="'+which+'" data-id="'+esc(it.id)+'">墓地</button>'
 +'</div>';
 }).join("");
@@ -700,9 +706,22 @@ if(!occupied) return order[i];
 }
 return order[0];
 }
+function destZone(dest,card){
+if(dest==="free")return "free";
+var order=null;
+if(dest==="monster")order=["m0","m1","m2","m3","m4"];
+else if(dest==="spell")order=["s0","s1","s2","s3","s4"];
+else if(dest==="emz")order=["emz0","emz1"];
+if(!order)return dest==="field"?firstEmptyZone(card):dest;
+for(var i=0;i<order.length;i++){
+var occupied=instances.some(function(inst){return inst.zone===order[i];});
+if(!occupied)return order[i];
+}
+return order[0];
+}
 function placeFromSearch(card,zone){
 rememberName(card);
-var inst=makeInstance(card,zone==="field"?firstEmptyZone(card):zone);
+var inst=makeInstance(card,destZone(zone,card));
 selectedUid=inst.uid;
 renderBoard();
 switchTab("board");
@@ -720,12 +739,15 @@ ensurePlayDeck();
 var ids=which==="ex"?playEx:playDeck;
 var title=which==="ex"?"EXデッキ（残り"+ids.length+"枚）":"デッキ（残り"+ids.length+"枚）";
 if(!ids.length){openModal("<h2>"+title+'</h2><p class="empty">カードがありません。</p><div class="rowbtns"><button type="button" onclick="closeModal()">閉じる</button></div>');return;}
-var html="<h2>"+title+"</h2><p class='hint'>手札に加える・フィールドに出す・墓地へ送る、のいずれかを選べます（デッキからは除かれます）。</p>";
+var html="<h2>"+title+"</h2><p class='hint'>置く場所を選べます（デッキからは除かれます）。</p>";
 aggregate(ids).forEach(function(it){
 html+='<div class="listrow"><span class="nm">'+esc(cardName(it.id))+' ×'+it.count+'</span>'
-+'<button type="button" data-pick="'+which+'" data-id="'+esc(it.id)+'">手札に加える</button>'
-+(which==="ex"?'<button type="button" data-pickfield="ex" data-id="'+esc(it.id)+'">フィールドに出す</button>':"")
-+'<button type="button" data-pickgy="'+which+'" data-id="'+esc(it.id)+'">墓地へ送る</button>'
++'<button type="button" data-pickdest="free" data-pickwhich="'+which+'" data-id="'+esc(it.id)+'">フリーに出す</button>'
++'<button type="button" data-pickdest="monster" data-pickwhich="'+which+'" data-id="'+esc(it.id)+'">モンスターゾーンに出す</button>'
++'<button type="button" data-pickdest="spell" data-pickwhich="'+which+'" data-id="'+esc(it.id)+'">魔法・罠ゾーンに出す</button>'
++'<button type="button" data-pickdest="emz" data-pickwhich="'+which+'" data-id="'+esc(it.id)+'">EXゾーンに出す</button>'
++'<button type="button" data-pickdest="hand" data-pickwhich="'+which+'" data-id="'+esc(it.id)+'">手札に加える</button>'
++'<button type="button" data-pickdest="gy" data-pickwhich="'+which+'" data-id="'+esc(it.id)+'">墓地へ送る</button>'
 +'</div>';
 });
 html+='<div class="rowbtns" style="margin-top:10px"><button type="button" onclick="closeModal()">閉じる</button></div>';
@@ -737,8 +759,11 @@ var html="<h2>"+title+"（"+list.length+"枚）</h2>";
 if(!list.length) html+='<p class="empty">カードがありません。</p>';
 list.forEach(function(inst){
 html+='<div class="listrow"><span class="nm">'+esc(inst.faceDown?"裏側のカード":inst.name)+'</span>'
++'<button type="button" data-zmove="free" data-uid="'+inst.uid+'">フリーへ</button>'
++'<button type="button" data-zmove="monster" data-uid="'+inst.uid+'">モンスターゾーンへ</button>'
++'<button type="button" data-zmove="spell" data-uid="'+inst.uid+'">魔法・罠ゾーンへ</button>'
++'<button type="button" data-zmove="emz" data-uid="'+inst.uid+'">EXゾーンへ</button>'
 +'<button type="button" data-zmove="hand" data-uid="'+inst.uid+'">手札へ</button>'
-+'<button type="button" data-zmove="field" data-uid="'+inst.uid+'">フィールドへ</button>'
 +'<button type="button" data-zmove="deck" data-uid="'+inst.uid+'">デッキへ</button>'
 +'<button type="button" data-zmove="ex" data-uid="'+inst.uid+'">EXへ</button>'
 +(zone==="gy"?'<button type="button" data-zmove="ban" data-uid="'+inst.uid+'">除外へ</button>':"")
@@ -749,19 +774,16 @@ html+='<div class="rowbtns" style="margin-top:10px"><button type="button" onclic
 openModal(html);
 }
 $("modalBox").addEventListener("click",function(ev){
-var pick=ev.target.closest("button[data-pick]");
-var pickF=ev.target.closest("button[data-pickfield]");
-var pickGy=ev.target.closest("button[data-pickgy]");
+var pick=ev.target.closest("button[data-pickdest]");
 var zm=ev.target.closest("button[data-zmove]");
-if(pick||pickF||pickGy){
-var btn=pick||pickF||pickGy;
-var which=btn.getAttribute("data-pick")||btn.getAttribute("data-pickfield")||btn.getAttribute("data-pickgy");
-var id=btn.getAttribute("data-id");
+if(pick){
+var which=pick.getAttribute("data-pickwhich");
+var id=pick.getAttribute("data-id");
 var pile=which==="ex"?playEx:playDeck;
 var idx=pile.indexOf(id);
 if(idx>=0) pile.splice(idx,1);
 var c=cardById[id]||{id:id,ja:cardName(id),pass:/^\d+$/.test(id)?Number(id):null,isEx:which==="ex",type:""};
-makeInstance(c,pickGy?"gy":(pickF?firstEmptyZone(c):"hand"));
+makeInstance(c,destZone(pick.getAttribute("data-pickdest"),c));
 closeModal();renderBoard();switchTab("board");
 }else if(zm){
 var inst=findInst(zm.getAttribute("data-uid"));
@@ -772,7 +794,7 @@ else if(zmove==="ex") returnToPile(inst,"ex");
 else if(zmove==="ban"||zmove==="gy") moveInst(inst,zmove);
 else{
 var c2=cardById[inst.cardId];
-moveInst(inst,zmove==="field"?firstEmptyZone(c2):"hand");
+moveInst(inst,destZone(zmove,c2));
 }
 }
 closeModal();
@@ -865,9 +887,7 @@ var card=cardById[btn.getAttribute("data-id")]; if(!card) return;
 var act=btn.getAttribute("data-act");
 if(act==="addMain"){addToDeck("main",card);btn.textContent="追加しました ✓";setTimeout(function(){btn.textContent="メインに追加";},900);}
 else if(act==="addEx"){addToDeck("ex",card);btn.textContent="追加しました ✓";setTimeout(function(){btn.textContent="EXに追加";},900);}
-else if(act==="toHand") placeFromSearch(card,"hand");
-else if(act==="toField") placeFromSearch(card,"field");
-else if(act==="toGy") placeFromSearch(card,"gy");
+else if(act==="place") placeFromSearch(card,btn.getAttribute("data-dest"));
 });
 document.addEventListener("click",function(ev){
 var btn=ev.target.closest("button[data-dact]"); if(!btn) return;
@@ -878,7 +898,7 @@ var i=deck[which].lastIndexOf(id);
 if(i>=0) deck[which].splice(i,1);
 saveDeck();renderDeck();
 }
-else if(act==="hand"||act==="field"||act==="gy"){
+else if(["free","monster","spell","emz","hand","gy"].indexOf(act)>=0){
 var c=cardById[id]||{id:id,ja:cardName(id),pass:/^\d+$/.test(id)?Number(id):null,isEx:which==="ex",type:""};
 placeFromSearch(c,act);
 }
