@@ -719,6 +719,8 @@ html+='<div class="listrow"><span class="nm">'+esc(inst.faceDown?"裏側のカ�
 +'<button type="button" data-zmove="field" data-uid="'+inst.uid+'">フィールドへ</button>'
 +'<button type="button" data-zmove="deck" data-uid="'+inst.uid+'">デッキへ</button>'
 +'<button type="button" data-zmove="ex" data-uid="'+inst.uid+'">EXへ</button>'
++(zone==="gy"?'<button type="button" data-zmove="ban" data-uid="'+inst.uid+'">除外へ</button>':"")
++(zone==="ban"?'<button type="button" data-zmove="gy" data-uid="'+inst.uid+'">墓地へ</button>':"")
 +'</div>';
 });
 html+='<div class="rowbtns" style="margin-top:10px"><button type="button" onclick="closeModal()">閉じる</button></div>';
@@ -745,6 +747,7 @@ if(inst){
 var zmove=zm.getAttribute("data-zmove");
 if(zmove==="deck") returnToPile(inst,"main");
 else if(zmove==="ex") returnToPile(inst,"ex");
+else if(zmove==="ban"||zmove==="gy") moveInst(inst,zmove);
 else{
 var c2=cardById[inst.cardId];
 moveInst(inst,zmove==="field"?firstEmptyZone(c2):"hand");
