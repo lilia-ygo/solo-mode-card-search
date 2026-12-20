@@ -36,7 +36,7 @@ h1{font-size:26px;text-align:center;margin:10px 0 4px;letter-spacing:.02em}
 .result .meta{font-size:11px;color:var(--muted);margin:2px 0 6px;word-break:break-all}
 .rowbtns{display:flex;flex-wrap:wrap;gap:5px}
 .rowbtns button{min-height:32px;font-size:12px;padding:3px 8px}
-.b-main{background:#e8f1fb}.b-ex{background:#f3e8fb}.b-hand{background:#eaf6e2}.b-field{background:#fff1de}
+.b-main{background:#e8f1fb}.b-ex{background:#f3e8fb}.b-hand{background:#eaf6e2}.b-field{background:#fff1de}.b-gy{background:#e8e8e8}
 .decklist{border:1px solid #ddd;border-radius:8px;max-height:260px;overflow:auto}
 .deckitem{display:flex;align-items:center;gap:6px;padding:5px 7px;border-bottom:1px solid #eee;font-size:13px}
 .deckitem:last-child{border-bottom:none}
@@ -171,6 +171,7 @@ h1{font-size:21px}
 <div class="toolbar">
 <button type="button" class="t-reset" id="btnReset">盤面リセット＆5ドロー</button>
 <button type="button" class="t-draw" id="btnDraw">1ドロー</button>
+<button type="button" class="t-plain" id="btnMill">デッキトップを墓地へ</button>
 <button type="button" class="t-shuffle" id="btnShuffle">シャッフル</button>
 <button type="button" class="t-plain" id="btnDeckSearch">デッキから探す</button>
 <button type="button" class="t-token" id="btnToken">トークンを置く</button>
@@ -354,6 +355,7 @@ html+='<div class="result"><div class="nm">'+esc(c.ja)+(c.isEx?' <span class="wa
 +'<button type="button" class="b-ex" data-act="addEx" data-id="'+esc(c.id)+'">EXに追加</button>'
 +'<button type="button" class="b-hand" data-act="toHand" data-id="'+esc(c.id)+'">手札に置く</button>'
 +'<button type="button" class="b-field" data-act="toField" data-id="'+esc(c.id)+'">フィールドに置く</button>'
++'<button type="button" class="b-gy" data-act="toGy" data-id="'+esc(c.id)+'">墓地に置く</button>'
 +'</div></div>';
 });
 box.innerHTML=html;
@@ -403,6 +405,7 @@ return '<div class="deckitem"><span class="nm" title="'+esc(cardName(it.id))+'">
 +'<button type="button" data-dact="minus" data-which="'+which+'" data-id="'+esc(it.id)+'" aria-label="減らす">−</button>'
 +'<button type="button" data-dact="hand" data-which="'+which+'" data-id="'+esc(it.id)+'">手札</button>'
 +'<button type="button" data-dact="field" data-which="'+which+'" data-id="'+esc(it.id)+'">場</button>'
++'<button type="button" data-dact="gy" data-which="'+which+'" data-id="'+esc(it.id)+'">墓地</button>'
 +'</div>';
 }).join("");
 }
@@ -676,11 +679,12 @@ ensurePlayDeck();
 var ids=which==="ex"?playEx:playDeck;
 var title=which==="ex"?"EXデッキ（残り"+ids.length+"枚）":"デッキ（残り"+ids.length+"枚）";
 if(!ids.length){openModal("<h2>"+title+'</h2><p class="empty">カードがありません。</p><div class="rowbtns"><button type="button" onclick="closeModal()">閉じる</button></div>');return;}
-var html="<h2>"+title+"</h2><p class='hint'>カード名を選ぶと手札に加えます（デッキからは除かれます）。</p>";
+var html="<h2>"+title+"</h2><p class='hint'>手札に加える・フィールドに出す・墓地へ送る、のいずれかを選べます（デッキからは除かれます）。</p>";
 aggregate(ids).forEach(function(it){
 html+='<div class="listrow"><span class="nm">'+esc(cardName(it.id))+' ×'+it.count+'</span>'
 +'<button type="button" data-pick="'+which+'" data-id="'+esc(it.id)+'">手札に加える</button>'
 +(which==="ex"?'<button type="button" data-pickfield="ex" data-id="'+esc(it.id)+'">フィールドに出す</button>':"")
++'<button type="button" data-pickgy="'+which+'" data-id="'+esc(it.id)+'">墓地へ送る</button>'
 +'</div>';
 });
 html+='<div class="rowbtns" style="margin-top:10px"><button type="button" onclick="closeModal()">閉じる</button></div>';
@@ -702,16 +706,17 @@ openModal(html);
 $("modalBox").addEventListener("click",function(ev){
 var pick=ev.target.closest("button[data-pick]");
 var pickF=ev.target.closest("button[data-pickfield]");
+var pickGy=ev.target.closest("button[data-pickgy]");
 var zm=ev.target.closest("button[data-zmove]");
-if(pick||pickF){
-var btn=pick||pickF;
-var which=btn.getAttribute("data-pick")||btn.getAttribute("data-pickfield");
+if(pick||pickF||pickGy){
+var btn=pick||pickF||pickGy;
+var which=btn.getAttribute("data-pick")||btn.getAttribute("data-pickfield")||btn.getAttribute("data-pickgy");
 var id=btn.getAttribute("data-id");
 var pile=which==="ex"?playEx:playDeck;
 var idx=pile.indexOf(id);
 if(idx>=0) pile.splice(idx,1);
 var c=cardById[id]||{id:id,ja:cardName(id),pass:/^\d+$/.test(id)?Number(id):null,isEx:which==="ex",type:""};
-makeInstance(c,pickF?firstEmptyZone(c):"hand");
+makeInstance(c,pickGy?"gy":(pickF?firstEmptyZone(c):"hand"));
 closeModal();renderBoard();switchTab("board");
 }else if(zm){
 var inst=findInst(zm.getAttribute("data-uid"));
@@ -811,6 +816,7 @@ if(act==="addMain"){addToDeck("main",card);btn.textContent="追加しました �
 else if(act==="addEx"){addToDeck("ex",card);btn.textContent="追加しました ✓";setTimeout(function(){btn.textContent="EXに追加";},900);}
 else if(act==="toHand") placeFromSearch(card,"hand");
 else if(act==="toField") placeFromSearch(card,"field");
+else if(act==="toGy") placeFromSearch(card,"gy");
 });
 document.addEventListener("click",function(ev){
 var btn=ev.target.closest("button[data-dact]"); if(!btn) return;
@@ -821,12 +827,21 @@ var i=deck[which].lastIndexOf(id);
 if(i>=0) deck[which].splice(i,1);
 saveDeck();renderDeck();
 }
-else if(act==="hand"||act==="field"){
+else if(act==="hand"||act==="field"||act==="gy"){
 var c=cardById[id]||{id:id,ja:cardName(id),pass:/^\d+$/.test(id)?Number(id):null,isEx:which==="ex",type:""};
 placeFromSearch(c,act);
 }
 });
 $("btnDraw").onclick=function(){draw(1);};
+$("btnMill").onclick=function(){
+ensurePlayDeck();
+if(!playDeck.length){alertBox("デッキにカードがありません。検索してメインデッキに追加してください。");return;}
+var id=playDeck.pop();
+var c=cardById[id]||{id:id,ja:cardName(id),pass:/^\d+$/.test(id)?Number(id):null};
+var inst=makeInstance(c,"gy");
+selectedUid=inst.uid;
+renderBoard();
+};
 $("btnReset").onclick=resetAndDraw;
 $("btnShuffle").onclick=function(){ensurePlayDeck();shuffle(playDeck);renderBoard();};
 $("btnDeckSearch").onclick=function(){openPileList("main");};
